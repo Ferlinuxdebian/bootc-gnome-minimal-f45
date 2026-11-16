@@ -1,5 +1,8 @@
 # /usr/share/flatpak/preinstall.d/flatpaks.preinstall
 
+[Flatpak Preinstall app.devsuite.Ptyxis]
+Branch=stable
+
 [Flatpak Preinstall be.alexandervanhee.gradia]
 Branch=stable
 
@@ -21,6 +24,9 @@ Branch=stable
 [Flatpak Preinstall com.github.tchx84.Flatseal]
 Branch=stable
 
+[Flatpak Preinstall com.jeffser.Alpaca]
+Branch=stable
+
 [Flatpak Preinstall com.mattjakeman.ExtensionManager]
 Branch=stable
 
@@ -30,13 +36,16 @@ Branch=stable
 [Flatpak Preinstall com.protonvpn.www]
 Branch=stable
 
+[Flatpak Preinstall com.saivert.pwvucontrol]
+Branch=stable
+
 [Flatpak Preinstall com.spotify.Client]
 Branch=stable
 
 [Flatpak Preinstall fr.handbrake.ghb]
 Branch=stable
 
-[Flatpak Preinstall im.riot.Riot]
+[Flatpak Preinstall io.github.diegopvlk.Cine]
 Branch=stable
 
 [Flatpak Preinstall io.github.fabrialberio.pinapp]
@@ -48,7 +57,7 @@ Branch=stable
 [Flatpak Preinstall io.github.flattool.Warehouse]
 Branch=stable
 
-[Flatpak Preinstall io.github.giantpinkrobots.varia]
+[Flatpak Preinstall io.github.josephmawa.TextCompare]
 Branch=stable
 
 [Flatpak Preinstall io.gitlab.news_flash.NewsFlash]
@@ -60,16 +69,34 @@ Branch=stable
 [Flatpak Preinstall io.typora.Typora]
 Branch=stable
 
+[Flatpak Preinstall md.obsidian.Obsidian]
+Branch=stable
+
+[Flatpak Preinstall net.christianbeier.Gromit-MPX]
+Branch=stable
+
 [Flatpak Preinstall net.nokyan.Resources]
 Branch=stable
 
+[Flatpak Preinstall net.pcsx2.PCSX2]
+Branch=stable
+
 [Flatpak Preinstall org.deluge_torrent.deluge]
+Branch=stable
+
+[Flatpak Preinstall org.fedoraproject.MediaWriter]
 Branch=stable
 
 [Flatpak Preinstall org.gimp.GIMP]
 Branch=stable
 
 [Flatpak Preinstall org.gnome.Calculator]
+Branch=stable
+
+[Flatpak Preinstall org.gnome.DejaDup]
+Branch=stable
+
+[Flatpak Preinstall org.gnome.Fractal]
 Branch=stable
 
 [Flatpak Preinstall org.gnome.Loupe]
@@ -84,10 +111,10 @@ Branch=stable
 [Flatpak Preinstall org.gnome.meld]
 Branch=stable
 
-[Flatpak Preinstall org.localsend.localsend_app]
+[Flatpak Preinstall org.mozilla.firefox]
 Branch=stable
 
-[Flatpak Preinstall org.mozilla.firefox]
+[Flatpak Preinstall org.onlyoffice.desktopeditors]
 Branch=stable
 
 [Flatpak Preinstall org.shotcut.Shotcut]
@@ -112,10 +139,4 @@ Branch=stable
 Branch=stable
 
 [Flatpak Preinstall xyz.tytanium.DoorKnocker]
-Branch=stable
-
-[Flatpak Preinstall org.onlyoffice.desktopeditors]
-Branch=stable
-
-[Flatpak Preinstall app.devsuite.Ptyxis]
 Branch=stable
