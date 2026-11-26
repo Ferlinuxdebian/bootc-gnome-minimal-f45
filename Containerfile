@@ -111,6 +111,8 @@ COPY config/ /run/build-inputs/config/
 COPY security/ /run/build-inputs/security/
 
 # 5. Configurações, links do sistema e política de assinatura
+# Também remove o histórico do dnf5: os arquivos WAL/SHM mudam a cada build e
+# invalidam uma camada inteira de ~52 MB. O bootc não usa esse histórico.
 RUN test -f /run/build-inputs/security/cosign.pub || \
       { echo "ERRO: crie security/cosign.pub com 'cosign generate-key-pair'"; exit 1; } && \
     install -Dm644 /run/build-inputs/config/nvidia/10-nvidia-args.toml /usr/lib/bootc/kargs.d/10-nvidia-args.toml && \
@@ -131,6 +133,7 @@ RUN test -f /run/build-inputs/security/cosign.pub || \
     systemctl mask systemd-remount-fs.service akmods-keygen@akmods-keygen.service && \
     systemctl mask malcontent-timerd.service && \
     if command -v restorecon >/dev/null 2>&1; then restorecon -RFv /etc/containers /etc/pki/containers; fi && \
+    rm -f /usr/lib/sysimage/libdnf5/transaction_history.sqlite* && \
     rm -rf /run/build-inputs /var/lib/dnf/* /var/log/* /tmp/* /var/tmp/* && \
     find /var/cache -mindepth 1 -maxdepth 1 ! -name akmods -exec rm -rf {} +
 
