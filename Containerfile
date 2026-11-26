@@ -22,17 +22,18 @@ RUN export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" && \
       --output /etc/yum.repos.d/fedora-nvidia-580.repo \
       https://negativo17.org/repos/fedora-nvidia-580.repo && \
     dnf5 install -y nvidia-driver nvidia-driver-cuda && \
-    touch /tmp/akmods-start && \
-    akmods --kernels "$KERNEL_VERSION" && \
     nvver="$(rpm -q --qf '%{VERSION}' nvidia-kmod-common)" && \
     kmodrpm="$(find /var/cache/akmods/nvidia -maxdepth 1 \
       -name "kmod-nvidia-${KERNEL_VERSION}-${nvver}-*.rpm" -print -quit 2>/dev/null || true)" && \
     if [ -z "$kmodrpm" ]; then \
+      touch /tmp/akmods-start && \
+      akmods --kernels "$KERNEL_VERSION" && \
       kmodrpm="$(find /var/cache/akmods/nvidia -maxdepth 1 \
         -name "kmod-nvidia-${KERNEL_VERSION}-*.rpm" -newer /tmp/akmods-start -print -quit 2>/dev/null || true)"; \
     fi && \
     if [ -z "$kmodrpm" ]; then \
-      kmodrpm="$(ls -1t /var/cache/akmods/nvidia/kmod-nvidia-"${KERNEL_VERSION}"-*.rpm 2>/dev/null | head -n1)"; \
+      kmodrpm="$(find /var/cache/akmods/nvidia -maxdepth 1 \
+        -name "kmod-nvidia-${KERNEL_VERSION}-*.rpm" -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | cut -d' ' -f2-)"; \
     fi && \
     test -n "$kmodrpm" && \
     mkdir -p /run/kmod-out && \
