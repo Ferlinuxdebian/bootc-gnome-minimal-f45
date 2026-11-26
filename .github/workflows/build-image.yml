@@ -50,6 +50,19 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login \
             -u "${{ github.actor }}" --password-stdin "${{ env.REGISTRY }}"
 
+      - name: Cache do akmods (kmod NVIDIA reprodutível)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/akmods-cache
+          # Chave única por execução para o cache poder acumular kernels/drivers
+          # novos; o restore-keys sempre pega o cache mais recente.
+          key: akmods-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            akmods-${{ runner.os }}-
+
+      - name: Preparar cache do akmods
+        run: mkdir -p "$RUNNER_TEMP/akmods-cache"
+
       - name: Build da imagem inicial (como root)
         run: |
           sudo podman build \
@@ -58,7 +71,12 @@ jobs:
             -t "localhost/bootc-raw:latest" \
             -f Containerfile \
             -v "$(pwd):/run/src" \
+            -v "$RUNNER_TEMP/akmods-cache:/var/cache/akmods" \
             .
+
+      - name: Ajustar permissões do cache do akmods
+        # O podman roda como root; o post-job do actions/cache roda como runner.
+        run: sudo chmod -R a+rX "$RUNNER_TEMP/akmods-cache"
 
       - name: Rechunk via bootc-base-imagectl (fedora-bootc:45)
         run: |

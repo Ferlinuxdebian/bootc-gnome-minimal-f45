@@ -98,6 +98,17 @@ Para comandos avançados de inspeção, rollback e limpeza de implantações, ve
 [`docs/ostree-comandos.md`](docs/ostree-comandos.md) e
 [`docs/rpm-ostree.md`](docs/rpm-ostree.md).
 
+## Reprodutibilidade do build
+
+Para evitar que o `bootc upgrade` baixe centenas de MB mesmo quando nenhum
+pacote mudou, o build aplica três mecanismos:
+
+- **`SOURCE_DATE_EPOCH` fixo** (`--build-arg SOURCE_DATE_EPOCH=...`): estabiliza
+  o `installtime`/transaction ID do rpmdb e a compilação do akmods.
+- **`dracut --reproducible`**: regenera o initramfs de forma determinística.
+- **Cache do akmods**: o workflow restaura `/var/cache/akmods` e o `akmods` roda
+  sem `--force`, reaproveitando o kmod NVIDIA do mesmo kernel/driver.
+
 ## Comandos de Manutenção
 
 ```bash

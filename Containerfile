@@ -1,11 +1,19 @@
+# Timestamp fixo para builds reproduzíveis: estabiliza o installtime/tid do
+# rpmdb, a compilação do akmods e o initramfs gerado pelo dracut.
+# Pode ser sobrescrito com: podman build --build-arg SOURCE_DATE_EPOCH=...
+ARG SOURCE_DATE_EPOCH=1764038400
+
 # Primeiro estágio: Construção dos módulos NVIDIA (akmods)
 FROM quay.io/fedora/fedora-bootc:45 AS builder
+
+ARG SOURCE_DATE_EPOCH
 
 # Chave GPG oficial do negativo17, versionada em security/keys/.
 # Fingerprint: 0C5D 0F47 0484 AE2F C40A 9B65 97F3 0089 93E8 909B
 COPY security/keys/RPM-GPG-KEY-slaanesh /tmp/RPM-GPG-KEY-slaanesh
 
-RUN dnf5 -y upgrade 'kernel*' --refresh && \
+RUN export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" && \
+    dnf5 -y upgrade 'kernel*' --refresh && \
     KERNEL_VERSION="$(rpm -q kernel-core --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}')" && \
     dnf5 -y install "kernel-devel-${KERNEL_VERSION}" && \
     echo "cd037a2d00bd3126e808d53921e28ca7bafabc1834abd675d4ad4b5b4d850f49  /tmp/RPM-GPG-KEY-slaanesh" | sha256sum -c - && \
@@ -14,15 +22,31 @@ RUN dnf5 -y upgrade 'kernel*' --refresh && \
       --output /etc/yum.repos.d/fedora-nvidia-580.repo \
       https://negativo17.org/repos/fedora-nvidia-580.repo && \
     dnf5 install -y nvidia-driver nvidia-driver-cuda && \
-    akmods --force --kernels "$KERNEL_VERSION"
+    touch /tmp/akmods-start && \
+    akmods --kernels "$KERNEL_VERSION" && \
+    nvver="$(rpm -q --qf '%{VERSION}' nvidia-kmod-common)" && \
+    kmodrpm="$(find /var/cache/akmods/nvidia -maxdepth 1 \
+      -name "kmod-nvidia-${KERNEL_VERSION}-${nvver}-*.rpm" -print -quit 2>/dev/null || true)" && \
+    if [ -z "$kmodrpm" ]; then \
+      kmodrpm="$(find /var/cache/akmods/nvidia -maxdepth 1 \
+        -name "kmod-nvidia-${KERNEL_VERSION}-*.rpm" -newer /tmp/akmods-start -print -quit 2>/dev/null || true)"; \
+    fi && \
+    if [ -z "$kmodrpm" ]; then \
+      kmodrpm="$(ls -1t /var/cache/akmods/nvidia/kmod-nvidia-"${KERNEL_VERSION}"-*.rpm 2>/dev/null | head -n1)"; \
+    fi && \
+    test -n "$kmodrpm" && \
+    mkdir -p /run/kmod-out && \
+    cp "$kmodrpm" /run/kmod-out/
 
 # Segundo estágio, imagem final com driver NVIDIA versão 580 Negativo17
 FROM quay.io/fedora/fedora-bootc:45 AS final
 
+ARG SOURCE_DATE_EPOCH
+
 # Entradas usadas durante o build, antes dos passos pesados.
 # 1) artefatos vindos do builder; 2) listas de pacotes.
 COPY --from=builder /etc/yum.repos.d/fedora-nvidia-580.repo \
-    /var/cache/akmods/nvidia/kmod-nvidia*.rpm \
+    /run/kmod-out/kmod-nvidia*.rpm \
     /run/build-inputs/
 COPY config/nvidia/nvidia_packages \
     config/packages/pacotes_necessarios \
@@ -39,7 +63,8 @@ COPY config/nvidia/nvidia_packages \
 # criaria uma camada grande e volátil, que o bootc upgrade teria de baixar
 # de novo a cada atualização. Atualizar o kernel mantém o módulo akmods
 # alinhado ao kernel usado no estágio builder.
-RUN mv /run/build-inputs/fedora-nvidia-580.repo /etc/yum.repos.d/ && \
+RUN export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" && \
+    mv /run/build-inputs/fedora-nvidia-580.repo /etc/yum.repos.d/ && \
     rpm --import /run/build-inputs/RPM-GPG-KEY-slaanesh && \
     dnf5 -y upgrade --refresh 'kernel*' && \
     kver="$(rpm -q kernel-core --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}')" && \
@@ -54,25 +79,37 @@ RUN mv /run/build-inputs/fedora-nvidia-580.repo /etc/yum.repos.d/ && \
     dnf5 -y install /run/build-inputs/kmod-nvidia-*.rpm && \
     rm -rf /run/build-inputs/nvidia-kmod-common*.rpm /run/build-inputs/nvidia-driver-cuda*.rpm /run/build-inputs/kmod-nvidia-*.rpm && \
     dnf5 clean all && \
-    rm -rf /var/lib/dnf/* /var/log/* /tmp/* /var/tmp/* /var/cache/*
+    rm -rf /var/lib/dnf/* /var/log/* /tmp/* /var/tmp/* && \
+    find /var/cache -mindepth 1 -maxdepth 1 ! -name akmods -exec rm -rf {} +
 
 # 2. Instalação mínima do GNOME
-RUN dnf5 install gnome-shell --setopt=tsflags=nodocs --setopt=install_weak_deps=False -y && \
+RUN export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" && \
+    dnf5 install gnome-shell --setopt=tsflags=nodocs --setopt=install_weak_deps=False -y && \
     dnf5 clean all && \
     rm -rfv /var/lib/dnf/* /var/log/* /tmp/* /var/tmp/*
 
 # 3. Instalação de pacotes adicionais
-RUN grep -v '^#' /run/build-inputs/pacotes_necessarios | tr '\n' ' ' | xargs dnf5 install --setopt=tsflags=nodocs -y && \
+RUN export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" && \
+    grep -v '^#' /run/build-inputs/pacotes_necessarios | tr '\n' ' ' | xargs dnf5 install --setopt=tsflags=nodocs -y && \
     grep -v '^#' /run/build-inputs/pacotes_desktop | tr '\n' ' ' | xargs dnf5 install --setopt=tsflags=nodocs -y && \
     dnf5 clean all && \
     rm -rfv /var/lib/dnf/* /var/log/* /tmp/* /var/tmp/*
+
+# 4. Initramfs determinístico (após todos os pacotes e o kmod NVIDIA).
+# Sem isso, o initramfs herdado da base muda a cada rebuild mesmo quando o
+# kernel não muda, gerando ~140 MB de download por upgrade.
+RUN export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" && \
+    kver="$(rpm -q kernel-core --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}')" && \
+    dracut --force --reproducible --no-hostonly \
+      --kver "$kver" "/usr/lib/modules/${kver}/initramfs.img" && \
+    rm -rfv /var/log/* /tmp/* /var/tmp/*
 
 # Configurações finais e política de assinatura.
 # Ficam depois dos passos pesados para não invalidar o cache do NVIDIA/GNOME.
 COPY config/ /run/build-inputs/config/
 COPY security/ /run/build-inputs/security/
 
-# 4. Configurações, links do sistema e política de assinatura
+# 5. Configurações, links do sistema e política de assinatura
 RUN test -f /run/build-inputs/security/cosign.pub || \
       { echo "ERRO: crie security/cosign.pub com 'cosign generate-key-pair'"; exit 1; } && \
     install -Dm644 /run/build-inputs/config/nvidia/10-nvidia-args.toml /usr/lib/bootc/kargs.d/10-nvidia-args.toml && \
@@ -93,7 +130,8 @@ RUN test -f /run/build-inputs/security/cosign.pub || \
     systemctl mask systemd-remount-fs.service akmods-keygen@akmods-keygen.service && \
     systemctl mask malcontent-timerd.service && \
     if command -v restorecon >/dev/null 2>&1; then restorecon -RFv /etc/containers /etc/pki/containers; fi && \
-    rm -rf /run/build-inputs /var/cache/* /var/lib/dnf/* /var/log/* /tmp/* /var/tmp/*
+    rm -rf /run/build-inputs /var/lib/dnf/* /var/log/* /tmp/* /var/tmp/* && \
+    find /var/cache -mindepth 1 -maxdepth 1 ! -name akmods -exec rm -rf {} +
 
-# 5. Validação do bootc
+# 6. Validação do bootc
 RUN bootc container lint
