@@ -68,6 +68,7 @@ com instruções passo a passo, explicações e solução de problemas.
 | [`docs/instalador-anaconda-gtk.md`](docs/instalador-anaconda-gtk.md) | Como gerar uma ISO live com o instalador Anaconda GTK (legado), incluindo o `Containerfile` comentado e o build da ISO. |
 | [`docs/ostree-comandos.md`](docs/ostree-comandos.md) | Referência de comandos `ostree admin`: implantações, pin, limpeza, unlock e comparação com os comandos `bootc`. |
 | [`docs/rpm-ostree.md`](docs/rpm-ostree.md) | Referência de `rpm-ostree`: reset, overrides, kargs, apply-live, rebase, pin e por que evitar camadas locais em sistemas bootc. |
+| [`docs/reprodutibilidade-e-updates.md`](docs/reprodutibilidade-e-updates.md) | Por que o `bootc upgrade` baixa centenas de MB sem mudança de pacotes, como diagnosticar as camadas e como aplicar build reprodutível (dracut, akmods, `SOURCE_DATE_EPOCH`, dnf5) em outras imagens. |
 
 > [!TIP]
 > Se você quer apenas instalar o sistema com o menor esforço, comece pela ISO
