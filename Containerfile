@@ -110,7 +110,23 @@ RUN export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" && \
 COPY config/ /run/build-inputs/config/
 COPY security/ /run/build-inputs/security/
 
-# 5. Configurações, links do sistema e política de assinatura
+# 5. Isola arquivos voláteis da base em uma camada própria no rechunk.
+# Eles mudam a cada rebuild da fedora-bootc (mesmo sem mudança de pacote) e,
+# sem isso, invalidam a camada do initramfs (~146 MB). O rechunk
+# (rpm-ostree build-chunked-oci) respeita o xattr user.component.
+RUN for p in \
+      /usr/lib/sysimage/rpm-ostree-base-db \
+      /etc/pki/ca-trust/extracted/java/cacerts \
+      /usr/share/rpm-ostree/treefile.json \
+      /usr/lib/bootupd/updates/EFI.json; do \
+      if [ -e "$p" ]; then \
+        setfattr -n user.component -v "base-volatil" "$p" || exit 1; \
+      else \
+        echo "AVISO: caminho volátil não encontrado: $p"; \
+      fi; \
+    done
+
+# 6. Configurações, links do sistema e política de assinatura
 # Também remove o histórico do dnf5: os arquivos WAL/SHM mudam a cada build e
 # invalidam uma camada inteira de ~52 MB. O bootc não usa esse histórico.
 RUN test -f /run/build-inputs/security/cosign.pub || \
@@ -137,5 +153,5 @@ RUN test -f /run/build-inputs/security/cosign.pub || \
     rm -rf /run/build-inputs /var/lib/dnf/* /var/log/* /tmp/* /var/tmp/* && \
     find /var/cache -mindepth 1 -maxdepth 1 ! -name akmods -exec rm -rf {} +
 
-# 6. Validação do bootc
+# 7. Validação do bootc
 RUN bootc container lint

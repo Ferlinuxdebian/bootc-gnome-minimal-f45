@@ -33,7 +33,7 @@ volátil) mudavam o conteúdo de algumas camadas. Como uma camada OCI é atômic
 o `bootc upgrade` baixa a camada inteira mesmo que só um arquivo pequeno tenha
 mudado.
 
-As quatro correções aplicadas foram:
+As correções aplicadas foram:
 
 | Correção | Camada que estabilizou | Ganho observado |
 |---|---|---:|
@@ -41,6 +41,7 @@ As quatro correções aplicadas foram:
 | Cache do kmod NVIDIA (pular `akmods` no cache hit) | `kmod-nvidia` | ~88 MB |
 | `SOURCE_DATE_EPOCH` | rpmdb (`installtime`/`installtid`) | ~21 MB |
 | Remover histórico do dnf5 (`transaction_history.sqlite*`) | grupo de 20 componentes | ~52 MB |
+| Isolar voláteis da base (`user.component`) | camada initramfs/base-db | ~146 MB (entre dias) |
 
 O que ainda pode restar é o metadado OSTree (commit/dirtree, ~4 MB), que muda
 quando a versão/timestamp do commit muda. Para zerar, seria necessário pinar a
@@ -50,7 +51,10 @@ Resultado prático:
 
 - antes: **300–400 MB** por build mesmo sem mudança;
 - depois dos três primeiros: **55,9 MB**;
-- depois da limpeza do dnf5: expectativa de **0–4 MB** em builds sem mudança real.
+- depois da limpeza do dnf5: **~4 MB** em builds no mesmo dia;
+- entre dias diferentes (base flutuante): **~172 MB**;
+- com isolamento dos voláteis da base: **~35 MB** entre dias;
+- com a base pinada: **~0**.
 
 A primeira build após cada mudança ainda paga um custo único (as camadas mudam
 de digest). O número estável aparece na **segunda** build.
@@ -337,16 +341,88 @@ Observações:
 - O caminho pode variar em outras distros; confirme com:
   `find / -name 'transaction_history.sqlite*' 2>/dev/null`.
 
+### 4.5 Arquivos voláteis da base (churn entre dias)
+
+**Sintoma:** builds no mesmo dia ficam em ~4 MB, mas builds em dias diferentes
+baixam ~172 MB mesmo sem mudança de pacote (`rpm-ostree db diff` vazio).
+
+**Causa:** a tag `fedora-bootc:45` é reconstruída diariamente. Mesmo com os
+mesmos pacotes, arquivos **não-RPM** gerados no build da base mudam:
+
+```text
+35,0 MB   usr/lib/sysimage/rpm-ostree-base-db/rpmdb.sqlite
+ 0,13 MB  etc/pki/ca-trust/extracted/java/cacerts
+ 0,01 MB  usr/share/rpm-ostree/treefile.json
+ 0,0002 MB usr/lib/bootupd/updates/EFI.json
+```
+
+Esses arquivos caem na mesma camada do initramfs (~146 MB). Então ~35 MB de
+mudança invalidam a camada inteira. O initramfs em si (`.img`) não muda — o
+problema é a convivência na mesma camada.
+
+**Correção A — isolar em camada própria (mantém a base flutuante):**
+
+Marcar os arquivos/diretórios voláteis com o xattr `user.component` **antes do
+rechunk**. O `rpm-ostree build-chunked-oci` (e o chunkah) colocam tudo com o
+mesmo valor em uma camada separada:
+
+```dockerfile
+RUN for p in \
+      /usr/lib/sysimage/rpm-ostree-base-db \
+      /etc/pki/ca-trust/extracted/java/cacerts \
+      /usr/share/rpm-ostree/treefile.json \
+      /usr/lib/bootupd/updates/EFI.json; do \
+      if [ -e "$p" ]; then \
+        setfattr -n user.component -v "base-volatil" "$p" || exit 1; \
+      else \
+        echo "AVISO: caminho volátil não encontrado: $p"; \
+      fi; \
+    done
+```
+
+O pacote `attr` (que fornece `setfattr`) já vem na base Fedora; não precisa
+instalar. Em outras distros, verifique com `command -v setfattr`.
+
+Resultado esperado: a camada de ~146 MB estabiliza; sobra uma camada pequena
+(~10 MB comprimidos) + rpmdb (~21 MB) + metadado (~4 MB) ≈ **35 MB entre dias**.
+
+**Correção B — pinar a base (zera de vez):**
+
+Usar uma tag datada/digest no `FROM` e subir o pin deliberadamente:
+
+```dockerfile
+FROM quay.io/fedora/fedora-bootc:45.20261129.0 AS builder
+...
+FROM quay.io/fedora/fedora-bootc:45.20261129.0 AS final
+```
+
+Aí o `rpm-ostree-base-db`, o rpmdb e os metadados da base param de mudar.
+Mantenha o upgrade de kernel para o `kernel-devel` continuar disponível (veja a
+seção 7.2).
+
 ---
 
 ## 5. Resultado no projeto
 
-| Etapa | Download em build sem mudança |
+| Cenário | Download |
 |---|---:|
 | Antes | ~300–400 MB |
 | Após dracut + cache do akmods (efetivo) | 165,7 MB |
 | Após pular `akmods` no cache hit | 55,9 MB |
-| Após remover histórico do dnf5 | expectativa: 0–4 MB |
+| Após remover histórico do dnf5 (mesmo dia) | ~4 MB |
+| Entre dias diferentes (base flutuante) | ~172 MB |
+| Com isolamento dos voláteis da base | ~35 MB entre dias |
+| Com a base pinada | ~0 |
+
+Detalhe do caso entre dias diferentes (28/11 → 29/11, mesmo kernel,
+`rpm-ostree db diff` vazio):
+
+| Camada | Tamanho | O que mudou |
+|---|---:|---|
+| idx 63 (initramfs + unpackaged) | 146,5 MB | initramfs estável; mudaram `rpm-ostree-base-db/rpmdb.sqlite` (35 MB), `cacerts`, `treefile.json`, `EFI.json` |
+| idx 17 (rpm) | 21,4 MB | rpmdb da base (installtime diário) |
+| idx 0 (ostree) | 4,1 MB | commit/dirtree |
+| **Total** | **172,0 MB** | |
 
 O que restou de 55,9 MB era:
 
@@ -385,6 +461,8 @@ medir, você não sabe o que está mudando.
 - Gere initramfs com `dracut --reproducible` depois de tudo.
 - Se compila módulos, cache o artefato e pule o build no cache hit.
 - Remova bancos voláteis no final (dnf5, caches de build, etc.).
+- Se a base for flutuante, isole arquivos voláteis da base com `user.component`
+  para não invalidarem camadas grandes (seção 4.5).
 
 ### Passo 4 — Cuidado com mounts de cache
 
@@ -500,6 +578,11 @@ reprodutibilidade.
    só muda a granularidade.
 10. **Remover o histórico do dnf5 e esperar usá-lo no sistema.** Em bootc, não é
     necessário; se precisar, não remova.
+11. **Comparar builds de dias diferentes achando que é o mesmo cenário.** A base
+    flutuante muda metadados diariamente; o mesmo-dia testa determinismo, o
+    entre-dias inclui a base.
+12. **Esquecer que `podman build -v` vale para todos os estágios.** Ajuste as
+    limpezas para preservar o mount do cache.
 
 ---
 
@@ -509,6 +592,10 @@ reprodutibilidade.
 - **Digest:** SHA-256 do conteúdo; muda se qualquer byte da camada mudar.
 - **rpmdb:** banco SQLite com os pacotes instalados, incluindo `INSTALLTIME` e
   `INSTALLTID`.
+- **rpm-ostree-base-db:** banco rpm da imagem base usado pelo rpm-ostree; é
+  reconstruído quando a base é reconstruída e muda mesmo sem mudança de pacote.
+- **`user.component`:** xattr usado pelo rechunk (rpm-ostree/chunkah) para
+  colocar arquivos/diretórios em uma camada específica.
 - **initramfs:** imagem de boot inicial gerada pelo dracut.
 - **akmods:** ferramenta que compila e empacota módulos de kernel (kmod).
 - **kmod:** RPM com o módulo de kernel compilado.
