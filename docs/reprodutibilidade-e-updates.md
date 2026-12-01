@@ -497,6 +497,12 @@ não-determinismo.
   ficar mais lento em tempo, mesmo baixando menos bytes).
 - Não resolve não-determinismo; só melhora a distribuição quando há mudança
   real.
+- Neste projeto usamos **128** no passo de rechunk do workflow:
+
+```bash
+/usr/libexec/bootc-base-imagectl rechunk --max-layers 128 \
+  localhost/bootc-raw:latest "$PRIMARY"
+```
 
 ### 7.2 Pinar a base
 

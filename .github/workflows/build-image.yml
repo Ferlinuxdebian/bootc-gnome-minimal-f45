@@ -84,6 +84,7 @@ jobs:
             -v /var/lib/containers:/var/lib/containers \
             quay.io/fedora/fedora-bootc:45 \
             /usr/libexec/bootc-base-imagectl rechunk \
+            --max-layers 128 \
             localhost/bootc-raw:latest \
             "${{ steps.meta.outputs.primary }}"
 
