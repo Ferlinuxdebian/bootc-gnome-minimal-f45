@@ -1,7 +1,5 @@
 name: Build, Push e Assinatura da Imagem Bootc
 on:
-  schedule:
-    - cron: '16 4 * * *'
   push:
     branches:
       - main
