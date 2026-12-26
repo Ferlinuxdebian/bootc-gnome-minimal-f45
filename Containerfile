@@ -118,7 +118,8 @@ RUN for p in \
       /usr/lib/sysimage/rpm-ostree-base-db \
       /etc/pki/ca-trust/extracted/java/cacerts \
       /usr/share/rpm-ostree/treefile.json \
-      /usr/lib/bootupd/updates/EFI.json; do \
+      /usr/lib/bootupd/updates/EFI.json \
+      /usr/lib/bootupd/updates/BIOS.json; do \
       if [ -e "$p" ]; then \
         setfattr -n user.component -v "base-volatil" "$p" || exit 1; \
       else \

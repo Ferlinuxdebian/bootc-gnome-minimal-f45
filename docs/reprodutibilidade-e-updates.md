@@ -53,7 +53,7 @@ Resultado prático:
 - depois dos três primeiros: **55,9 MB**;
 - depois da limpeza do dnf5: **~4 MB** em builds no mesmo dia;
 - entre dias diferentes (base flutuante): **~172 MB**;
-- com isolamento dos voláteis da base: **~35 MB** entre dias;
+- com isolamento dos voláteis da base: **~37 MB** entre dias;
 - com a base pinada: **~0**.
 
 A primeira build após cada mudança ainda paga um custo único (as camadas mudam
@@ -354,11 +354,18 @@ mesmos pacotes, arquivos **não-RPM** gerados no build da base mudam:
  0,13 MB  etc/pki/ca-trust/extracted/java/cacerts
  0,01 MB  usr/share/rpm-ostree/treefile.json
  0,0002 MB usr/lib/bootupd/updates/EFI.json
+ 0,0002 MB usr/lib/bootupd/updates/BIOS.json
 ```
 
 Esses arquivos caem na mesma camada do initramfs (~146 MB). Então ~35 MB de
 mudança invalidam a camada inteira. O initramfs em si (`.img`) não muda — o
 problema é a convivência na mesma camada.
+
+**Atenção:** é preciso isolar **todos** os arquivos voláteis; se um único
+arquivo pequeno ficar de fora (por exemplo, `BIOS.json`), ele continua na
+camada do initramfs e invalida os ~136 MB dela a cada rebuild da base. Foi
+exatamente o que aconteceu no build de 26/12: o `EFI.json` estava isolado,
+mas o `BIOS.json` (timestamp diário) ficou na camada do initramfs.
 
 **Correção A — isolar em camada própria (mantém a base flutuante):**
 
@@ -371,7 +378,8 @@ RUN for p in \
       /usr/lib/sysimage/rpm-ostree-base-db \
       /etc/pki/ca-trust/extracted/java/cacerts \
       /usr/share/rpm-ostree/treefile.json \
-      /usr/lib/bootupd/updates/EFI.json; do \
+      /usr/lib/bootupd/updates/EFI.json \
+      /usr/lib/bootupd/updates/BIOS.json; do \
       if [ -e "$p" ]; then \
         setfattr -n user.component -v "base-volatil" "$p" || exit 1; \
       else \
@@ -384,7 +392,15 @@ O pacote `attr` (que fornece `setfattr`) já vem na base Fedora; não precisa
 instalar. Em outras distros, verifique com `command -v setfattr`.
 
 Resultado esperado: a camada de ~146 MB estabiliza; sobra uma camada pequena
-(~10 MB comprimidos) + rpmdb (~21 MB) + metadado (~4 MB) ≈ **35 MB entre dias**.
+(~12 MB comprimidos) + rpmdb (~21 MB) + metadado (~4 MB) ≈ **37 MB entre dias**.
+
+Observação: quando a tag flutuante `fedora-bootc:45` passa a já incluir a mesma
+versão de kernel que o `Containerfile` instalava via `dnf5 upgrade 'kernel*'`,
+acontece um custo único de transição (~45 MB, além do churn diário): mudam os
+mtimes dos módulos dentro do `initramfs.img` (conteúdo idêntico), some o
+`/boot/symvers-*.xz` da camada `kernel-core` e mudam os TOMLs de estado do
+libdnf5 (`packages.toml`/`nevras.toml`/`system.toml`). Nos builds seguintes,
+com a mesma base, isso estabiliza.
 
 **Correção B — pinar a base (zera de vez):**
 
@@ -411,7 +427,7 @@ seção 7.2).
 | Após pular `akmods` no cache hit | 55,9 MB |
 | Após remover histórico do dnf5 (mesmo dia) | ~4 MB |
 | Entre dias diferentes (base flutuante) | ~172 MB |
-| Com isolamento dos voláteis da base | ~35 MB entre dias |
+| Com isolamento dos voláteis da base | ~37 MB entre dias |
 | Com a base pinada | ~0 |
 
 Detalhe do caso entre dias diferentes (28/11 → 29/11, mesmo kernel,
