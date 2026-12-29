@@ -113,15 +113,20 @@ COPY security/ /run/build-inputs/security/
 # 5. Isola arquivos voláteis da base em uma camada própria no rechunk.
 # Eles mudam a cada rebuild da fedora-bootc (mesmo sem mudança de pacote) e,
 # sem isso, invalidam a camada do initramfs (~146 MB). O rechunk
-# (rpm-ostree build-chunked-oci) respeita o xattr user.component.
+# (chunkah/rpm-ostree build-chunked-oci) respeita o xattr user.component;
+# user.update-interval ajuda o chunkah a agrupar os voláteis (diários) juntos.
+# O nevras.toml do libdnf5 muda a cada atualização real de pacote e, sem
+# isolamento, invalidava uma camada de ~23 MB (13 components).
 RUN for p in \
       /usr/lib/sysimage/rpm-ostree-base-db \
       /etc/pki/ca-trust/extracted/java/cacerts \
       /usr/share/rpm-ostree/treefile.json \
       /usr/lib/bootupd/updates/EFI.json \
-      /usr/lib/bootupd/updates/BIOS.json; do \
+      /usr/lib/bootupd/updates/BIOS.json \
+      /usr/lib/sysimage/libdnf5/nevras.toml; do \
       if [ -e "$p" ]; then \
         setfattr -n user.component -v "base-volatil" "$p" || exit 1; \
+        setfattr -n user.update-interval -v "daily" "$p" || exit 1; \
       else \
         echo "AVISO: caminho volátil não encontrado: $p"; \
       fi; \

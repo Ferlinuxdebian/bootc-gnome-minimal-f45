@@ -379,9 +379,11 @@ RUN for p in \
       /etc/pki/ca-trust/extracted/java/cacerts \
       /usr/share/rpm-ostree/treefile.json \
       /usr/lib/bootupd/updates/EFI.json \
-      /usr/lib/bootupd/updates/BIOS.json; do \
+      /usr/lib/bootupd/updates/BIOS.json \
+      /usr/lib/sysimage/libdnf5/nevras.toml; do \
       if [ -e "$p" ]; then \
         setfattr -n user.component -v "base-volatil" "$p" || exit 1; \
+        setfattr -n user.update-interval -v "daily" "$p" || exit 1; \
       else \
         echo "AVISO: caminho volátil não encontrado: $p"; \
       fi; \
@@ -390,6 +392,12 @@ RUN for p in \
 
 O pacote `attr` (que fornece `setfattr`) já vem na base Fedora; não precisa
 instalar. Em outras distros, verifique com `command -v setfattr`.
+
+O `nevras.toml` do libdnf5 entra na mesma componente porque muda a cada
+atualização real de pacote; sem isolá-lo, ele arrastava uma camada de ~23 MB
+(`13 components`) mesmo quando só duas linhas do arquivo mudavam.
+O xattr `user.update-interval` é opcional para o rpm-ostree, mas é usado pelo
+chunkah para agrupar componentes de mesma frequência de atualização.
 
 Resultado esperado: a camada de ~146 MB estabiliza; sobra uma camada pequena
 (~12 MB comprimidos) + rpmdb (~21 MB) + metadado (~4 MB) ≈ **37 MB entre dias**.
@@ -513,12 +521,9 @@ não-determinismo.
   ficar mais lento em tempo, mesmo baixando menos bytes).
 - Não resolve não-determinismo; só melhora a distribuição quando há mudança
   real.
-- Neste projeto usamos **128** no passo de rechunk do workflow:
-
-```bash
-/usr/libexec/bootc-base-imagectl rechunk --max-layers 128 \
-  localhost/bootc-raw:latest "$PRIMARY"
-```
+- O workflow deste projeto atualmente usa **chunkah** (`chunkah build
+  --max-layers=128`) em vez do rechunker do rpm-ostree; veja a seção 7.4.
+  O `--max-layers` continua sendo 128.
 
 ### 7.2 Pinar a base
 
@@ -557,13 +562,28 @@ FROM ${BASE} AS final
 - Custo: primeira atualização baixa tudo de novo (digests mudam); o tamanho no
   registry pode aumentar um pouco (chunks comprimidos separadamente).
 
-### 7.4 `--chunkah`
+### 7.4 `--chunkah` (usado atualmente no workflow)
 
-- Muda o formato para plain/composefs e usa chunkah para dividir camadas.
-- **Não reduz o tamanho** por si só e não é necessário para o problema de
-  não-determinismo.
-- Útil se você quer migrar para imagem plain/composefs e usar o packing novo.
-- Exige validar migração das instalações existentes.
+- Muda o formato para plain OCI e usa chunkah para dividir camadas
+  (remove `/sysroot/` e os labels `ostree.commit`/`ostree.final-diffid`).
+- O workflow roda `chunkah build --rootfs=/chunkah --max-layers=128 --prune
+  /sysroot/ --label ostree.commit- --label ostree.final-diffid-` dentro de
+  `quay.io/fedora/fedora-bootc:45`, passando `CHUNKAH_CONFIG_STR` para manter
+  a configuração da imagem.
+- Vantagem sobre o rechunker do rpm-ostree: packing estatístico por
+  estabilidade/size, com atribuição determinística por hash de nome. Isso
+  evita o “rechunk” de pacotes vizinhos quando um pacote muda de tamanho —
+  no caso real, `gnutls` trocava de camada com `just` e invalidava ~24 MB
+  extras.
+- `user.component` é respeitado, mas **não garante camada única** por
+  componente; `user.update-interval` (ex.: `daily` para `base-volatil`) ajuda
+  o chunkah a agrupar os voláteis corretamente.
+- **Atenção:** como o formato muda de OSTree para plain OCI, é obrigatório
+  validar em VM o `bootc upgrade` a partir de uma instalação existente
+  (OSTree) para a nova imagem plain, além de rollback e bootc lint. Imagens
+  plain exigem bootc atualizado (mínimo v1.1.3 para ≤128 camadas).
+- Também não é necessário publicar anotações `ostree.components` nesse modo;
+  a estabilidade vem do packing determinístico do chunkah.
 
 ### 7.5 Reduzir conteúdo
 
