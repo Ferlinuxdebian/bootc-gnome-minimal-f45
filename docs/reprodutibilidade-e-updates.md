@@ -569,7 +569,13 @@ FROM ${BASE} AS final
 - O workflow roda `chunkah build --rootfs=/chunkah --max-layers=128 --prune
   /sysroot/ --label ostree.commit- --label ostree.final-diffid-` dentro de
   `quay.io/fedora/fedora-bootc:45`, passando `CHUNKAH_CONFIG_STR` para manter
-  a configuração da imagem.
+  a configuração da imagem e `SOURCE_DATE_EPOCH=1764038400` (mesmo valor do
+  `ARG` do `Containerfile`) para canonicalizar os mtimes das camadas.
+- Sem `SOURCE_DATE_EPOCH`, o chunkah usa o horário real do build e grava o
+  mtime corrente no tar; mesmo com conteúdo idêntico (initramfs/SELinux), o
+  digest da camada muda todo dia e o `bootc upgrade` baixa de novo. Com a
+  variável, o primeiro build pode trocar muitas camadas de uma só vez, mas os
+  builds seguintes ficam estáveis.
 - Vantagem sobre o rechunker do rpm-ostree: packing estatístico por
   estabilidade/size, com atribuição determinística por hash de nome. Isso
   evita o “rechunk” de pacotes vizinhos quando um pacote muda de tamanho —

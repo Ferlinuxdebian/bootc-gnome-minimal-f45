@@ -90,6 +90,7 @@ jobs:
           sudo podman run --rm \
             --mount="type=image,src=${IMG},dest=/chunkah" \
             -e CHUNKAH_CONFIG_STR="$CONFIG" \
+            -e SOURCE_DATE_EPOCH=1764038400 \
             quay.io/fedora/fedora-bootc:45 \
             chunkah build \
               --rootfs=/chunkah \
